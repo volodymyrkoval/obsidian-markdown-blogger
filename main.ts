@@ -2,16 +2,22 @@ import { App, Editor, FuzzySuggestModal, MarkdownView, Modal, Notice, Plugin, Pl
 import * as fs from "fs";
 import * as path from "path";
 import * as os from "os";
+import ImageMigrator from "./image-migrator";
 
 interface MarkdownBloggerSettings {
 	projectFolder: string;
 	showHiddenFolders: boolean;
+	exportImages: boolean;
+	imagesFolder: string;
+	webImagesPath: string;
 }
 
 const DEFAULT_SETTINGS: MarkdownBloggerSettings = {
 	projectFolder: "",
-	showHiddenFolders: false
-
+	showHiddenFolders: false,
+	exportImages: false,
+	imagesFolder: "",
+	webImagesPath: "",
 }
 enum Action {
 	Push,
@@ -27,7 +33,7 @@ export default class MarkdownBlogger extends Plugin {
 			id: "validate-path",
 			name: "Validate path",
 			editorCallback: (editor: Editor, view: MarkdownView) => {
-				
+
 				const { projectFolder } = this.settings;
 				if (!fs.existsSync(projectFolder)) {
 					new ErrorModal(this.app).open();
@@ -41,15 +47,26 @@ export default class MarkdownBlogger extends Plugin {
 			id: "push-md",
 			name: "Push markdown",
 			editorCallback: (editor: Editor, view: MarkdownView) => {
-				
-				const { projectFolder } = this.settings;
+
+				const { projectFolder, imagesFolder } = this.settings;
 				if (!fs.existsSync(projectFolder)) {
 					new ErrorModal(this.app).open();
 					return;
 				}
-				const text = editor.getDoc().getValue();
+				let text = editor.getDoc().getValue();
+
 				const projectBlogPath = path.resolve(this.settings.projectFolder, view.file.name);
 				try {
+					if (this.settings.imagesFolder && this.settings.exportImages) {
+						const migrator = new ImageMigrator(this.app, {
+							sourcePath: view.file.path,
+							projectFolder,
+							imagesFolder,
+							webImagesPath: this.settings.webImagesPath,
+						});
+						text = migrator.migrate(text);
+					}
+
 					fs.writeFileSync(`${projectBlogPath}`, text, {encoding: "utf8"});
 					new Notice(`Your file has been pushed! At ${projectBlogPath}`);
 				} catch (err) {
@@ -63,7 +80,7 @@ export default class MarkdownBlogger extends Plugin {
 			name: "Pull markdown",
 			editorCheckCallback: (checking: boolean, editor: Editor, view: MarkdownView) => {
 				const projectBlogPath = path.resolve(this.settings.projectFolder, view.file.name);
-			
+
 				if (fs.existsSync(projectBlogPath)) {
 					if (!checking) {
 						try {
@@ -139,7 +156,7 @@ class PathModal extends FuzzySuggestModal<string> {
 		this.settings = settings;
 		this.action = action;
 	}
-	
+
 	getItems(): string[] {
 		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
 
@@ -154,7 +171,7 @@ class PathModal extends FuzzySuggestModal<string> {
 				&& (p[0] !== "." || this.settings.showHiddenFolders)
 			);
 		});
-		
+
 		paths.push("..");
 		paths.push("Select");
 
@@ -253,6 +270,49 @@ class MarkdownBloggerSettingTab extends PluginSettingTab {
 					this.plugin.settings.showHiddenFolders = value;
 					await this.plugin.saveSettings();
 				})
-			);				
+			);
+
+		// declared before the toggle so the onChange closure can reference it,
+		// assigned after so it renders below
+		// eslint-disable-next-line prefer-const
+		let imagesFolderSetting: Setting;
+
+		new Setting(containerEl)
+			.setName("Export images with note")
+			.setDesc("When pushing a note, copy all embedded images to your project folder and rewrite links in the exported file.")
+			.addToggle(cb => cb
+				.setValue(this.plugin.settings.exportImages)
+				.onChange(async (value) => {
+					this.plugin.settings.exportImages = value;
+					imagesFolderSetting.settingEl.style.display = value ? "" : "none";
+					await this.plugin.saveSettings();
+				})
+			);
+
+		imagesFolderSetting = new Setting(containerEl)
+			.setName("Images folder")
+			.setDesc("Path to the images folder, relative to your project folder. For example, ../public/images.")
+			.addText(text => text
+				.setPlaceholder("../../../public")
+				.setValue(this.plugin.settings.imagesFolder)
+				.onChange(async (value) => {
+					this.plugin.settings.imagesFolder = value;
+					await this.plugin.saveSettings();
+				})
+			);
+
+		new Setting(containerEl)
+			.setName("Web images path")
+			.setDesc("URL path prefix for image links. Set this if your web server maps images to a different path than the filesystem structure. Leave blank to use a relative path.")
+			.addText(text => text
+				.setPlaceholder("/images/")
+				.setValue(this.plugin.settings.webImagesPath)
+				.onChange(async (value) => {
+					this.plugin.settings.webImagesPath = value;
+					await this.plugin.saveSettings();
+				})
+			);
+
+		imagesFolderSetting.settingEl.style.display = this.plugin.settings.exportImages ? "" : "none";
 	}
 }
