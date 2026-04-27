@@ -276,6 +276,8 @@ class MarkdownBloggerSettingTab extends PluginSettingTab {
 		// assigned after so it renders below
 		// eslint-disable-next-line prefer-const
 		let imagesFolderSetting: Setting;
+		// eslint-disable-next-line prefer-const
+		let webImagesPathSetting: Setting;
 
 		new Setting(containerEl)
 			.setName("Export images with note")
@@ -285,6 +287,7 @@ class MarkdownBloggerSettingTab extends PluginSettingTab {
 				.onChange(async (value) => {
 					this.plugin.settings.exportImages = value;
 					imagesFolderSetting.settingEl.style.display = value ? "" : "none";
+					webImagesPathSetting.settingEl.style.display = value ? "" : "none";
 					await this.plugin.saveSettings();
 				})
 			);
@@ -301,7 +304,7 @@ class MarkdownBloggerSettingTab extends PluginSettingTab {
 				})
 			);
 
-		new Setting(containerEl)
+		webImagesPathSetting = new Setting(containerEl)
 			.setName("Web images path")
 			.setDesc("URL path prefix for image links. Set this if your web server maps images to a different path than the filesystem structure. Leave blank to use a relative path.")
 			.addText(text => text
@@ -314,5 +317,6 @@ class MarkdownBloggerSettingTab extends PluginSettingTab {
 			);
 
 		imagesFolderSetting.settingEl.style.display = this.plugin.settings.exportImages ? "" : "none";
+		webImagesPathSetting.settingEl.style.display = this.plugin.settings.exportImages ? "" : "none";
 	}
 }
